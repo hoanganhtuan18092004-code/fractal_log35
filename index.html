@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fractal: 45 Degree Variation</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #121212;
+            color: #e0e0e0;
+            font-family: 'Segoe UI', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        h1 {
+            margin: 10px 0 5px 0;
+            font-size: 1.4rem;
+            text-align: center;
+            color: #fff;
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            background: #252525;
+            padding: 10px 25px;
+            border-radius: 30px;
+            box-shadow: 0 6px 12px rgba(0,0,0,0.4);
+            z-index: 10;
+        }
+
+        button {
+            padding: 8px 20px;
+            font-size: 1rem;
+            font-weight: bold;
+            cursor: pointer;
+            border: none;
+            border-radius: 20px;
+            background-color: #d63384; /* Màu hồng tím cho phiên bản này */
+            color: white;
+            transition: all 0.2s;
+        }
+
+        button:hover { background-color: #b02a6b; transform: translateY(-1px); }
+        button:active { transform: translateY(1px); }
+        button:disabled { background-color: #444; color: #888; cursor: not-allowed; transform: none; }
+
+        #depthDisplay {
+            font-family: monospace;
+            font-size: 1.3rem;
+            min-width: 120px;
+            text-align: center;
+            color: #ff66b2;
+        }
+
+        .stats {
+            font-size: 0.8rem;
+            color: #888;
+            margin-bottom: 5px;
+        }
+
+        #canvas-container {
+            position: relative;
+            flex-grow: 1;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+
+        canvas {
+            background-color: #000;
+            border: 1px solid #333;
+            box-shadow: 0 0 30px rgba(0,0,0,0.6);
+            max-width: 100%;
+            max-height: 100%;
+        }
+
+        /* Loading Overlay */
+        #loading {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.8);
+            color: #ff66b2;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            font-size: 1.5rem;
+            font-weight: bold;
+            z-index: 20;
+            flex-direction: column;
+        }
+        .spinner {
+            width: 40px; height: 40px;
+            border: 4px solid #333;
+            border-top: 4px solid #ff66b2;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 15px;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .legend {
+            margin-top: 5px;
+            display: flex;
+            gap: 20px;
+            font-size: 0.9rem;
+        }
+        .dot { width: 12px; height: 12px; display: inline-block; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+    </style>
+</head>
+<body>
+
+    <h1>Fractal Variation (Angle: 45°)</h1>
+    <div class="stats" id="segmentCount">Số đoạn thẳng: 5</div>
+
+    <div class="controls">
+        <button id="btnDecrease">-</button>
+        <div id="depthDisplay">Depth: 1</div>
+        <button id="btnIncrease">+</button>
+    </div>
+
+    <div class="legend">
+        <span><span class="dot" style="background:#f0f0f0"></span>Trục chính</span>
+        <span><span class="dot" style="background:#00ffff"></span>Góc +45°</span>
+        <span><span class="dot" style="background:#ff8800"></span>Góc -45°</span>
+    </div>
+
+    <div id="canvas-container">
+        <div id="loading">
+            <div class="spinner"></div>
+            <div id="loadingText">Đang tính toán...</div>
+        </div>
+        <canvas id="fractalCanvas"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('fractalCanvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        const depthDisplay = document.getElementById('depthDisplay');
+        const segCountDisplay = document.getElementById('segmentCount');
+        const loading = document.getElementById('loading');
+        const loadingText = document.getElementById('loadingText');
+        
+        let currentDepth = 1;
+        const maxDepth = 10;
+
+        // Path2D cache
+        let pathMain, pathUp, pathDown;
+
+        function resizeCanvas() {
+            const container = document.getElementById('canvas-container');
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+            triggerDraw();
+        }
+
+        window.addEventListener('resize', () => {
+            clearTimeout(window.resizeTimer);
+            window.resizeTimer = setTimeout(resizeCanvas, 200);
+        });
+
+        // Hàm tính toán logic đệ quy
+        function buildPaths(x, y, length, angle, depth, type) {
+            if (depth === 0) {
+                const x_end = x + length * Math.cos(angle);
+                const y_end = y + length * Math.sin(angle);
+                
+                if (type === 'up') {
+                    pathUp.moveTo(x, y);
+                    pathUp.lineTo(x_end, y_end);
+                } else if (type === 'down') {
+                    pathDown.moveTo(x, y);
+                    pathDown.lineTo(x_end, y_end);
+                } else {
+                    pathMain.moveTo(x, y);
+                    pathMain.lineTo(x_end, y_end);
+                }
+                return;
+            }
+
+            const newLen = length / 3;
+            // Tối ưu hóa: Ngừng chia nhỏ nếu đoạn thẳng quá bé (< 0.3px)
+            if (newLen < 0.3 && depth > 2) {
+                const endX = x + length * Math.cos(angle);
+                const endY = y + length * Math.sin(angle);
+                if (type === 'up') { pathUp.moveTo(x, y); pathUp.lineTo(endX, endY); }
+                else if (type === 'down') { pathDown.moveTo(x, y); pathDown.lineTo(endX, endY); }
+                else { pathMain.moveTo(x, y); pathMain.lineTo(endX, endY); }
+                return;
+            }
+
+            // Tính các điểm mốc chia 3
+            const p1_x = x + newLen * Math.cos(angle);
+            const p1_y = y + newLen * Math.sin(angle);
+            const p2_x = x + 2 * newLen * Math.cos(angle);
+            const p2_y = y + 2 * newLen * Math.sin(angle);
+
+            // GÓC XOAY MỚI: 45 độ (PI/4)
+            const angleShift = Math.PI / 4; 
+
+            // 1. Đoạn ngang trái
+            buildPaths(x, y, newLen, angle, depth - 1, type === 'main' ? 'main' : type);
+
+            // 2. Nhánh Lên (Tại 1/3) - Xoay -45 độ (hướng lên trên màn hình)
+            buildPaths(p1_x, p1_y, newLen, angle - angleShift, depth - 1, 'up');
+
+            // 3. Đoạn ngang giữa
+            buildPaths(p1_x, p1_y, newLen, angle, depth - 1, type === 'main' ? 'main' : type);
+
+            // 4. Nhánh Xuống (Tại 2/3) - Xoay +45 độ (hướng xuống trên màn hình)
+            buildPaths(p2_x, p2_y, newLen, angle + angleShift, depth - 1, 'down');
+
+            // 5. Đoạn ngang phải
+            buildPaths(p2_x, p2_y, newLen, angle, depth - 1, type === 'main' ? 'main' : type);
+        }
+
+        async function triggerDraw() {
+            depthDisplay.innerText = `Depth: ${currentDepth}`;
+            const count = Math.pow(5, currentDepth);
+            segCountDisplay.innerText = `Số đoạn thẳng: ${new Intl.NumberFormat().format(count)}`;
+
+            if (currentDepth >= 7) {
+                loading.style.display = 'flex';
+                loadingText.innerText = `Đang tính toán ${currentDepth >= 9 ? '(Sẽ hơi lâu chút...)' : ''}`;
+            }
+
+            setTimeout(() => {
+                const startTime = performance.now();
+                draw();
+                const endTime = performance.now();
+                console.log(`Render time: ${endTime - startTime}ms`);
+                loading.style.display = 'none';
+            }, 50);
+        }
+
+        function draw() {
+            ctx.fillStyle = "#000000";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            pathMain = new Path2D();
+            pathUp = new Path2D();
+            pathDown = new Path2D();
+
+            const margin = 50;
+            const drawWidth = canvas.width - 2 * margin;
+            const startX = margin;
+            const startY = canvas.height / 2;
+
+            // Bắt đầu tính toán
+            buildPaths(startX, startY, drawWidth, 0, currentDepth, 'main');
+
+            // Điều chỉnh độ dày nét
+            let lw = 1;
+            if (currentDepth >= 6) lw = 0.6;
+            if (currentDepth >= 8) lw = 0.3;
+            ctx.lineWidth = lw;
+
+            // Vẽ các lớp màu
+            ctx.strokeStyle = '#f0f0f0'; // Trắng xám
+            ctx.stroke(pathMain);
+
+            ctx.strokeStyle = '#00ffff'; // Cyan (Lên)
+            ctx.stroke(pathUp);
+
+            ctx.strokeStyle = '#ff8800'; // Cam (Xuống)
+            ctx.stroke(pathDown);
+        }
+
+        document.getElementById('btnIncrease').addEventListener('click', () => {
+            if (currentDepth < maxDepth) {
+                currentDepth++;
+                triggerDraw();
+            }
+        });
+
+        document.getElementById('btnDecrease').addEventListener('click', () => {
+            if (currentDepth > 0) {
+                currentDepth--;
+                triggerDraw();
+            }
+        });
+
+        resizeCanvas();
+
+    </script>
+</body>
+</html>
